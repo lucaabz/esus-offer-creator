@@ -175,3 +175,16 @@ change within the previously pinned invoice importer.
 Six private local PDFs were also reimported successfully, including both variants
 of the reported invoice. Line net/tax/gross sums match the imported totals.
 No customer PDFs were added to Git. Invoice rounding rules remain unchanged.
+
+## Built 2.2.1 package verification
+
+Built functional source: 668430f. With the freshly prepared pinned runtime, all
+54 Python tests passed. All seven Node checks passed with no skips, including
+source/package comparison. The author's UI smoke and the extended source and
+packaged Electron tests passed, including officially accepted six-cent differences,
+cancel, fresh consent on every export, unchanged amounts and rejection before
+confirmation for official validation failures.
+Installer SHA256: C8671A456DFE892ADFF62D71DA567416F49F037E4972E0DAD533B271E62C8D22
+The installer retains the original project's update channel. It is a local test
+build; no release or upstream pull request was published.
+
