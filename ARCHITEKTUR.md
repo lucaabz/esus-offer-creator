@@ -189,3 +189,13 @@ EXE, its blockmap, `latest.yml` and SHA256 checksums, then publish the completed
 release. Binaries are release assets, not Git source files. Existing installations
 that still use the original update target need the fork installer manually once.
 The upstream pull request is submitted manually by the maintainer of this fork.
+
+## PDF amount import fix (2026-11-30)
+
+The repair branch starts at the author's and fork's shared 2.2.0 commit
+`bebcfa06559464646fed57719d0ab3e992672948`. PDF monetary cells are matched as
+complete German-formatted amounts, accepting ungrouped digits, dot-grouped
+thousands or whitespace-grouped thousands (including non-breaking spaces).
+Whitespace separators are removed only after the complete amount is validated.
+Malformed or multiple amounts are rejected instead of importing a numeric suffix.
+The shared Decimal model, tax/rounding checks, layouts and XML exporters are unchanged.

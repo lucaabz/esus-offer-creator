@@ -136,3 +136,22 @@ the source/package comparison. Packaged Electron integration passed. Installer
 SHA512 matches latest.yml; bundled update configuration targets the fork.
 Installer SHA256: 9971674EE768105BE9C53CB09CD2DF4897A6A8DA2F5B368F00CF169947AA1056
 
+
+## PDF thousands regression fix (2026-11-30)
+
+Based on the synchronized upstream/fork 2.2.0 commit `bebcfa0`.
+Before the repair, `11 960,70 €` was read as `960.70`; this also corrupted derived
+unit prices, line tax/gross amounts and invoice totals. The amount parser now
+validates and reads the entire cell, supporting ordinary/non-breaking whitespace
+and correctly grouped dots. Invalid groups and multiple values are rejected.
+
+Three added Python tests cover monetary formats, rejection of ambiguous input,
+and the complete mocked PDF import including line prices, totals and amount due.
+All 50 Python tests passed. Six Node checks passed; the unmatched-version local
+Windows-package check was explicitly skipped because no new installer was built.
+The existing upstream test's stale 2.1.0 expectation was updated to the actual
+2.2.0 version; source-preservation checks allow only the documented amount parser
+change within the previously pinned invoice importer.
+Six private local PDFs were also reimported successfully, including both variants
+of the reported invoice. Line net/tax/gross sums match the imported totals.
+No customer PDFs were added to Git. Invoice rounding rules remain unchanged.
