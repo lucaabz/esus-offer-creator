@@ -1,8 +1,8 @@
 """Run with python -m unittest. No private PDF fixtures are bundled."""
 import unittest
 
-from checks import inspect_invoice
-from model import Invoice, Line, Party, number
+from checks import ROUNDING_ERROR, inspect_invoice, rounding_details
+from model import Invoice, Line, Party, money, number
 
 
 def valid_invoice():
@@ -17,7 +17,39 @@ def valid_invoice():
     )
 
 
+def rounding_invoice(difference="-0.01"):
+    inv = valid_invoice()
+    inv.tax_total = money(number(inv.tax_total) + number(difference))
+    inv.gross_total = inv.payable = money(number(inv.net_total) + number(inv.tax_total))
+    inv.lines[0].tax_amount = inv.tax_total
+    inv.lines[0].gross_amount = inv.gross_total
+    return inv
+
+
 class ChecksTest(unittest.TestCase):
+    def test_rounding_needs_explicit_confirmation_and_preserves_values(self):
+        for difference in ("-0.01", "0.01", "-0.06", "0.06"):
+            with self.subTest(difference=difference):
+                inv = rounding_invoice(difference)
+                before = inv.to_dict()
+                self.assertEqual([ROUNDING_ERROR], inspect_invoice(inv))
+                self.assertEqual([], inspect_invoice(inv, allow_rounding=True))
+                self.assertEqual([ROUNDING_ERROR], inspect_invoice(inv, allow_rounding="true"))
+                self.assertEqual(before, inv.to_dict())
+                self.assertEqual(difference, rounding_details(inv)["difference"])
+
+    def test_confirmation_never_covers_other_errors(self):
+        inv = rounding_invoice()
+        inv.payable = "1.00"
+        self.assertTrue(any("Zahlbetrag" in error for error in inspect_invoice(inv, allow_rounding=True)))
+        inv = rounding_invoice()
+        inv.buyer.name = ""
+        self.assertTrue(any("Name" in error for error in inspect_invoice(inv, allow_rounding=True)))
+        inv = rounding_invoice()
+        inv.currency = "USD"
+        self.assertIsNone(rounding_details(inv))
+        self.assertIn(ROUNDING_ERROR, inspect_invoice(inv, allow_rounding=True))
+
     def test_derived_net_unit_price_handles_six_units(self):
         self.assertEqual([], inspect_invoice(valid_invoice()))
 

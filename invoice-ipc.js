@@ -102,6 +102,8 @@ ipcMain.handle("invoice:request", async (event, input) => {
   )
     throw new Error("Nieznana operacja faktury.");
   const request = { ...input };
+  // Only a fresh host confirmation may enable the one-export rounding exception.
+  delete request.allow_rounding;
   const parent = BrowserWindow.fromWebContents(event.sender);
   if (request.action === "openSource") {
     const source = request.invoice?.source_file;
@@ -171,7 +173,30 @@ ipcMain.handle("invoice:request", async (event, input) => {
       return { saved: true, path: request.path };
     }
   }
-  const result = await runInvoice(request);
+  let result = await runInvoice(request);
+  if (request.action === "export" && result.rounding_confirmation) {
+    const details = result.rounding_confirmation;
+    // Offer confirmation only after the selected format accepts the original amounts.
+    const official = await runInvoice({ ...request, action: "check", allow_rounding: true });
+    if (!official.valid) result = official;
+    else {
+      const eur = value => value.replace(".", ",") + " EUR";
+      const choice = await dialog.showMessageBox(parent, {
+        type: "warning",
+        title: "Różnica zaokrąglenia VAT",
+        message: "Potwierdź kwoty przed jednorazowym eksportem.",
+        detail: "VAT na fakturze: " + eur(details.reported_tax) +
+          "\nVAT obliczony od netto: " + eur(details.calculated_tax) +
+          "\nRóżnica: " + eur(details.difference) +
+          "\n\nPorównaj kwoty z dokumentem źródłowym. Potwierdzenie pomija wyłącznie wewnętrzną kontrolę wskazanej różnicy zaokrąglenia. Kwoty pozostają bez zmian; wszystkie pozostałe i oficjalne kontrole nadal obowiązują.",
+        buttons: ["Anuluj", "Potwierdzam kwoty i eksportuję"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (choice.response === 1) result = await runInvoice({ ...request, allow_rounding: true });
+    }
+  }
   return request.action === "export"
     ? { ...result, path: result.valid ? request.path : undefined }
     : result;

@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 
 from lxml import etree
 
-from checks import inspect_invoice
+from checks import inspect_invoice, rounding_warning
 from model import money, number, PAYMENT_LABELS
 
 ROOT = Path(__file__).resolve().parent
@@ -33,9 +33,9 @@ def party_data(party):
     return data
 
 
-def build_cii(invoice):
+def build_cii(invoice, *, allow_rounding=False):
     from facturx import generate_xml
-    errors = inspect_invoice(invoice, "ZUGFeRD EN16931")
+    errors = inspect_invoice(invoice, "ZUGFeRD EN16931", allow_rounding=allow_rounding)
     if errors:
         raise ValueError("\n".join(errors))
     seller, buyer = party_data(invoice.seller), party_data(invoice.buyer)
@@ -286,7 +286,7 @@ def check_pdf(path, expected_xml):
     return report
 
 
-def export_zugferd(invoice, path, language="de"):
+def export_zugferd(invoice, path, language="de", *, allow_rounding=False):
     from invoice_i18n import LANGUAGES
     if language not in LANGUAGES:
         raise ValueError("Nicht unterstützte Dokumentensprache")
@@ -294,8 +294,11 @@ def export_zugferd(invoice, path, language="de"):
     target = Path(path).resolve()
     if target.suffix.lower() != ".pdf":
         raise ValueError("ZUGFeRD muss als .pdf gespeichert werden.")
-    xml = build_cii(invoice)
+    xml = build_cii(invoice, allow_rounding=allow_rounding)
     result = validate_cii(xml)
+    warning = rounding_warning(invoice) if allow_rounding is True else None
+    if warning:
+        result.warnings.append(warning)
     if result.errors:
         return result
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -115,11 +115,15 @@ class XRechnungValidator:
         return result
 
 
-def export_checked(invoice, path, validator=None):
+def export_checked(invoice, path, validator=None, *, allow_rounding=False):
     """Never write invoice XML when validation fails. Return its full report."""
     from xrechnung import build_xrechnung
-    xml = build_xrechnung(invoice)
+    from checks import rounding_warning
+    xml = build_xrechnung(invoice, allow_rounding=allow_rounding)
     result = (validator or XRechnungValidator()).validate(xml)
+    warning = rounding_warning(invoice) if allow_rounding is True else None
+    if warning:
+        result.warnings.append(dict(rule="LOCAL-ROUNDING-CONFIRMED", severity="warning", message=warning, location=""))
     if not result.valid:
         return result
     target = Path(path)

@@ -9,7 +9,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "vendor"))
 from model import Invoice, Party, Line
 from importer import import_pdf
-from checks import inspect_invoice
+from checks import ROUNDING_ERROR, inspect_invoice, rounding_details
 from field_rules import requirement
 
 
@@ -79,25 +79,31 @@ def dispatch(request):
             pdf.pages[page].to_image(resolution=110).original.save(stream, format="PNG")
             return {"page": page, "count": len(pdf.pages), "image": base64.b64encode(stream.getvalue()).decode("ascii")}
     target = request.get("target", "XRechnung")
-    errors = inspect_invoice(invoice, target)
+    allow_rounding = action in ("check", "export") and request.get("allow_rounding") is True
+    errors = inspect_invoice(invoice, target, allow_rounding=allow_rounding)
     if errors:
-        return {"valid": False, "errors": errors}
+        result = {"valid": False, "errors": errors}
+        details = rounding_details(invoice) if errors == [ROUNDING_ERROR] else None
+        if details:
+            result["rounding_confirmation"] = details
+            result["warnings"] = ["Beim Export kann diese Rundungsabweichung einmalig bestätigt werden. Beträge mit der Rechnung vergleichen."]
+        return result
     if action == "check":
         if target == "XRechnung":
             from xrechnung import build_xrechnung
             from validator import XRechnungValidator
-            return XRechnungValidator().validate(build_xrechnung(invoice)).to_dict()
+            return XRechnungValidator().validate(build_xrechnung(invoice, allow_rounding=allow_rounding)).to_dict()
         from zugferd import build_cii, validate_cii
-        result = asdict(validate_cii(build_cii(invoice)))
+        result = asdict(validate_cii(build_cii(invoice, allow_rounding=allow_rounding)))
         result["valid"] = not result["errors"]
         result["phase"] = "XML"
         return result
     if action == "export":
         if target == "XRechnung":
             from validator import export_checked
-            return export_checked(invoice, request["path"]).to_dict()
+            return export_checked(invoice, request["path"], allow_rounding=allow_rounding).to_dict()
         from zugferd import export_zugferd
-        return asdict(export_zugferd(invoice, request["path"], language=request.get("language", "de")))
+        return asdict(export_zugferd(invoice, request["path"], language=request.get("language", "de"), allow_rounding=allow_rounding))
     raise ValueError("Unbekannte Aktion")
 
 

@@ -1,3 +1,23 @@
+# Maintenance verification: 2.2.1 (2026-11-30)
+
+Base: synchronized upstream/fork 2.2.0 (`bebcfa0`). Branch:
+`codex/fix-invoice-import-and-rounding`. Historical release checks follow below.
+
+- Preserve complete PDF amounts with whitespace/dot thousand separators.
+- Offer a single-export rounding confirmation only after the selected official XML
+  validator accepts the unchanged invoice values; other local errors remain blocking.
+- Keep confirmation out of saved drafts and global settings. The host ignores a
+  renderer-supplied flag and defaults the confirmation dialog to Cancel.
+- Record confirmed differences as warnings in existing validation reports.
+- 54 Python tests passed, including unchanged data/XML amounts, positive/negative
+  differences, official XRechnung/ZUGFeRD exports and blocking other/official errors.
+- Source Electron integration passed, including a six-cent case, cancellation,
+  fresh consent for subsequent exports, both export formats, translated warnings,
+  and rejection before confirmation when official validation fails.
+- The existing 2.2.0 UI test assumed that imported invoices were dirty and that
+  discarded invoices remained loaded. Tests now explicitly edit before checking
+  unsaved-change dialogs and reload after discard; product behavior is unchanged.
+
 # Release 2.1.0
 
 This release versions the reviewed integration without changing its document or
@@ -135,4 +155,36 @@ Built from source commit 2741b81. All 7 Node tests passed with no skips, includi
 the source/package comparison. Packaged Electron integration passed. Installer
 SHA512 matches latest.yml; bundled update configuration targets the fork.
 Installer SHA256: 9971674EE768105BE9C53CB09CD2DF4897A6A8DA2F5B368F00CF169947AA1056
+
+
+## PDF thousands regression fix (2026-11-30)
+
+Based on the synchronized upstream/fork 2.2.0 commit `bebcfa0`.
+Before the repair, `11 960,70 €` was read as `960.70`; this also corrupted derived
+unit prices, line tax/gross amounts and invoice totals. The amount parser now
+validates and reads the entire cell, supporting ordinary/non-breaking whitespace
+and correctly grouped dots. Invalid groups and multiple values are rejected.
+
+Three added Python tests cover monetary formats, rejection of ambiguous input,
+and the complete mocked PDF import including line prices, totals and amount due.
+All 50 Python tests passed. Six Node checks passed; the unmatched-version local
+Windows-package check was explicitly skipped because no new installer was built.
+The existing upstream test's stale 2.1.0 expectation was updated to the actual
+2.2.0 version; source-preservation checks allow only the documented amount parser
+change within the previously pinned invoice importer.
+Six private local PDFs were also reimported successfully, including both variants
+of the reported invoice. Line net/tax/gross sums match the imported totals.
+No customer PDFs were added to Git. Invoice rounding rules remain unchanged.
+
+## Built 2.2.1 package verification
+
+Built functional source: 668430f. With the freshly prepared pinned runtime, all
+54 Python tests passed. All seven Node checks passed with no skips, including
+source/package comparison. The author's UI smoke and the extended source and
+packaged Electron tests passed, including officially accepted six-cent differences,
+cancel, fresh consent on every export, unchanged amounts and rejection before
+confirmation for official validation failures.
+Installer SHA256: C8671A456DFE892ADFF62D71DA567416F49F037E4972E0DAD533B271E62C8D22
+The installer retains the original project's update channel. It is a local test
+build; no release or upstream pull request was published.
 

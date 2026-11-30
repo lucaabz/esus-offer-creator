@@ -19,9 +19,11 @@ def match(pattern, text):
 
 
 def amount(text):
-    value = match(r"(-?[\d.]+,\d{2})", text or "")
-    if not value:
+    # Match the complete cell so a grouped amount cannot become only its last group.
+    found = re.fullmatch(r"(-?(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?:\s+\d{3})+),\d{2})\s*€?", (text or "").strip())
+    if not found:
         raise ImportProblem(f"Betrag nicht erkannt: {text!r}")
+    value = re.sub(r"\s+", "", found.group(1))
     return money(number(value))
 
 
