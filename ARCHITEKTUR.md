@@ -1,4 +1,4 @@
-# Architecture – ESUS IT Offer Generator 2.1.0
+# Architecture – ESUS IT Offer Generator 2.2.1
 
 ## Baseline and integration boundaries
 
@@ -138,7 +138,7 @@ prepares pinned private Python/Java runtimes and invoice resources. End users
 install the Windows setup executable and do not need a Node/Python development
 environment.
 
-Release manifest version: 2.1.0. Existing dependency versions are retained. The automatic
+Release manifest version: 2.2.1. Existing dependency versions are retained. The automatic
 update source in `package.json` still points to the original repository,
 `musicshaggy/esus-offer-creator`. Pushing or merging the fork does not distribute
 an installer or change an installed executable. A separate fork release/update
@@ -199,3 +199,30 @@ thousands or whitespace-grouped thousands (including non-breaking spaces).
 Whitespace separators are removed only after the complete amount is validated.
 Malformed or multiple amounts are rejected instead of importing a numeric suffix.
 The shared Decimal model, tax/rounding checks, layouts and XML exporters are unchanged.
+
+
+## Maintenance: invoice import and rounding confirmation (2026-11-30)
+
+Version 2.2.1 is based on upstream 2.2.0 (`bebcfa0`). It includes the grouped-PDF-
+amount repair above and a request-scoped rounding confirmation; older release and
+integration sections document the history of the shared architecture.
+
+Normal validation remains strict. If the only preflight error is the 19% EUR tax
+calculated from invoice net differing from the reported tax, the bridge describes
+the actual difference. There is no arbitrary one/five-cent ceiling. Before offering
+confirmation, the Electron host runs the selected format's complete official XML
+validation against the unchanged amounts with only that local equality check
+exempted. Official failures remain blocking and do not offer a confirmation.
+
+If that check passes, the existing export flow shows one Polish confirmation
+message with reported/calculated tax and the difference. Cancel is the default.
+Acceptance authorizes only this export request. Invoice data, prices, tax values,
+payment amounts and invoice-model/draft formats are never rewritten. No permanent
+setting or editing mode is added. The user must compare the reviewed data with the
+source PDF; this confirmation is not an automatic source-PDF reconciliation.
+
+The host ignores renderer-supplied exception flags. Confirmed exports still run
+all other local checks and the complete official XML validation; ZUGFeRD also runs
+its normal PDF/A and attachment checks. A warning records the confirmation in the
+existing validation report and visible findings. Every subsequent export requires
+fresh confirmation. The normal source publishing/update configuration is retained.

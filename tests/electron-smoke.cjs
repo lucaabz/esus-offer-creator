@@ -40,6 +40,14 @@ dialog.showSaveDialog = async (_parent, options) => ({
   canceled: false,
   filePath: path.join(testData, options.defaultPath),
 });
+let roundingChoice = 0;
+const roundingPrompts = [];
+const originalMessageBox = dialog.showMessageBox;
+dialog.showMessageBox = async (parent, options) => {
+  if (options.title !== "Różnica zaokrąglenia VAT") return originalMessageBox(parent, options);
+  roundingPrompts.push(options);
+  return { response: roundingChoice };
+};
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
   try {
@@ -265,6 +273,7 @@ app.whenReady().then(async () => {
     await win.webContents.executeJavaScript(
       `document.querySelector('#invoiceWorkspace').scrollTop=0`,
     );
+    await win.webContents.executeJavaScript(`{const field=document.querySelector('[data-field="remarks"]');field.value+=' UI edit test';field.dispatchEvent(new Event('input',{bubbles:true}));}`);
     const before = await win.webContents.executeJavaScript(
       `document.querySelector('[data-field="number"]').value`,
     );
@@ -299,8 +308,18 @@ app.whenReady().then(async () => {
       path.join(__dirname, "offers-ui.png"),
       (await win.webContents.capturePage()).toPNG(),
     );
+    await win.webContents.executeJavaScript(`document.querySelector('#btnOffersInvoices').click()`);
+    for (let i=0;i<100;i++) {
+      await wait(100);
+      if (await win.webContents.executeJavaScript(`!document.querySelector('[data-action="import"]').disabled && !!document.querySelector('[data-field="seller.endpoint"]').value && document.querySelector('[data-field="number"]').value===''`)) break;
+    }
+    await win.webContents.executeJavaScript(`document.querySelector('[data-action="import"]').click()`);
+    for (let i=0;i<100;i++) {
+      await wait(100);
+      if (await win.webContents.executeJavaScript(`!document.querySelector('[data-action="import"]').disabled && document.querySelector('[data-field="number"]').value==='FV/8/DE/2610'`)) break;
+    }
     await win.webContents.executeJavaScript(
-      `document.querySelector('#btnOffersInvoices').click();for(const [field,text] of [['buyer_reference','TEST'],['payment_code','58']]){const input=document.querySelector('[data-field="'+field+'"]');input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));}document.querySelector('[data-action="export"]').click()`,
+      `for(const [field,text] of [['buyer_reference','TEST'],['payment_code','58']]){const input=document.querySelector('[data-field="'+field+'"]');input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));}document.querySelector('[data-action="export"]').click()`,
     );
     assert.equal(
       await win.webContents.executeJavaScript(
@@ -424,7 +443,7 @@ app.whenReady().then(async () => {
     assert.ok(texts[1].includes('USt-IdNr.') && !texts[1].includes('NIP:'));
     assert.ok(texts[1].includes('Waldsiedlung Fichtendamm 4'));
     assert.ok(texts[1].includes('Voraussichtliche Lieferzeit: 2 Werktage.'));
-    const navigation = await win.webContents.executeJavaScript(`(() => {
+    const navigation = await win.webContents.executeJavaScript(`(async() => {
       const lang=document.getElementById('offerLang'), template=document.getElementById('pdfTemplate');
       const previous=lang.value;
       lang.value='de';lang.dispatchEvent(new Event('change',{bubbles:true}));
@@ -435,6 +454,9 @@ app.whenReady().then(async () => {
       const entry=document.getElementById('btnOffersInvoices');entry.click();
       const selected=entry.getAttribute('aria-current')==='page' && entry.closest('.erp-nav-items')!==null;
       document.getElementById('btnOffers').click();
+      await new Promise(resolve=>setTimeout(resolve,50));
+      if (!document.querySelector('.invoiceAppDialog').hidden) document.querySelector('.invoiceAppDialog__confirm').click();
+      await new Promise(resolve=>setTimeout(resolve,50));
       const closed=document.getElementById('invoiceWorkspace').hidden;
       return {germanHidden,polishVisible,selected,closed};
     })()`);
@@ -444,7 +466,9 @@ app.whenReady().then(async () => {
       clientResult:{clientBillingAddress:{clientFirm:"API Kunde",clientStreet:"Teststraße 1",clientZipCode:"10317",clientCity:"Berlin",clientCountryId:"DE",clientEmail:"kunde@example.org"}},
       productsResults:[{productName:"Original",documentNames:{de:"Deutscher Artikel"},productQuantity:"3",productOrderPriceNet:"100",productOrderPrice:"119",productVat:"19"}],
       orderDetails:{payments:{orderCurrency:{currencyId:"EUR",orderProductsCost:"357",orderDeliveryCost:0,orderPayformCost:0,orderInsuranceCost:0}}}};
-    await win.webContents.executeJavaScript(`document.querySelector('#btnOffersInvoices').click();{const field=document.querySelector('[data-field="number"]');field.value='PRESERVE-ME';field.dispatchEvent(new Event('input',{bubbles:true}));}void 0`);
+    await win.webContents.executeJavaScript(`document.querySelector('#btnOffersInvoices').click()`);
+    await wait(400);
+    await win.webContents.executeJavaScript(`{const field=document.querySelector('[data-field="number"]');field.value='PRESERVE-ME';field.dispatchEvent(new Event('input',{bubbles:true}));}void 0`);
     const transfer = async () => win.webContents.executeJavaScript(`new Promise(resolve=>window.dispatchEvent(new CustomEvent('esus:invoice-from-order',{detail:{order:${JSON.stringify(orderDraft)},language:'de',purchaseOrder:'PO-42',resolve}})))`);
     const canceledTransfer = transfer();
     await wait(100);
@@ -459,6 +483,49 @@ app.whenReady().then(async () => {
     assert.deepEqual(transferred,{number:'',source:'54321',net:'300.00',po:'PO-42',pdfImport:true,imageHidden:true,open:true});
     fs.writeFileSync(path.join(__dirname,'invoice-order-ui.png'),(await win.webContents.capturePage()).toPNG());
     console.log('PASS: IdoSell draft handoff, dirty cancel/confirm, decimal amounts, shared editor and preserved PDF importer');
+    const roundingInvoice = await win.webContents.executeJavaScript(`(async()=>{
+      const invoice=await window.invoiceAPI.request({action:'defaults'});
+      Object.assign(invoice,{number:'ROUNDING_TEST',issue_date:'2026-11-30',delivery_date:'2026-11-30',due_date:'2026-12-14',
+        currency:'EUR',tax_case:'19 % Deutschland',buyer_reference:'TEST',payment_code:'58',
+        net_total:'592.54',tax_total:'112.52',gross_total:'705.06',paid:'0.00',payable:'705.06',
+        buyer:{name:'Test Buyer',street:'Teststraße 1',postcode:'52074',city:'Aachen',country:'DE',endpoint:'buyer@example.org',endpoint_scheme:'EM'},
+        lines:[{identifier:'1',description:'Rounding test',quantity:'1',unit:'C62',net_price:'592.54',net_amount:'592.54',tax_rate:'19',tax_amount:'112.52',gross_amount:'705.06'}]});
+      return invoice;
+    })()`);
+    const exportRounding = (invoice=roundingInvoice, target='ZUGFeRD EN16931') => win.webContents.executeJavaScript(
+      `window.invoiceAPI.request(${JSON.stringify({action:'export',invoice,target,language:'de',allow_rounding:true})})`);
+    const roundingPdf = path.join(testData,'ROUNDING_TEST.pdf');
+    fs.rmSync(roundingPdf,{force:true});
+    const canceledRounding = await exportRounding();
+    assert.equal(canceledRounding.valid,false,'Renderer-supplied consent must not bypass host confirmation');
+    assert.equal(fs.existsSync(roundingPdf),false);
+    assert.equal(roundingPrompts.length,1);
+    assert.equal(roundingPrompts[0].defaultId,0);
+    assert.match(roundingPrompts[0].detail,/-0,06 EUR/);
+    roundingChoice = 1;
+    const confirmedRounding = await exportRounding();
+    assert.equal(confirmedRounding.valid,true,JSON.stringify(confirmedRounding));
+    assert.ok(confirmedRounding.warnings.some(w=>String(w).includes('manuell bestätigt')));
+    assert.ok(fs.existsSync(roundingPdf));
+    const roundingXml = await exportRounding(roundingInvoice,'XRechnung');
+    assert.equal(roundingXml.valid,true,JSON.stringify(roundingXml));
+    const warningTranslation=await win.webContents.executeJavaScript(`(async()=>{
+      const {validationMessage}=await import('./app/invoice-ui-pl.js');
+      return validationMessage(${JSON.stringify(roundingXml.warnings.find(w=>w.rule==='LOCAL-ROUNDING-CONFIRMED'))},true);
+    })()`);
+    assert.match(warningTranslation,/Ręcznie zaakceptowano/);
+    roundingChoice = 0;
+    assert.equal((await exportRounding()).valid,false,'Every export requires fresh confirmation');
+    assert.equal(roundingPrompts.length,4);
+    const excessive=structuredClone(roundingInvoice);
+    excessive.tax_total=excessive.lines[0].tax_amount='117.58';
+    excessive.gross_total=excessive.payable=excessive.lines[0].gross_amount='710.12';
+    assert.equal((await exportRounding(excessive)).valid,false);
+    assert.equal(roundingPrompts.length,4,'Officially rejected differences must not show an override');
+    const missingData=structuredClone(roundingInvoice);missingData.buyer.name='';
+    assert.equal((await exportRounding(missingData)).valid,false);
+    assert.equal(roundingPrompts.length,4,'Other errors must not show an override');
+    console.log('PASS: officially accepted six-cent rounding confirmation, cancel, fresh consent, official XRechnung/ZUGFeRD exports, translated warning and strict remaining checks');
     app.exit(0);
   } catch (error) {
     console.error(error);

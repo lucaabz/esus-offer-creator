@@ -1,3 +1,23 @@
+# Maintenance verification: 2.2.1 (2026-11-30)
+
+Base: synchronized upstream/fork 2.2.0 (`bebcfa0`). Branch:
+`codex/fix-invoice-import-and-rounding`. Historical release checks follow below.
+
+- Preserve complete PDF amounts with whitespace/dot thousand separators.
+- Offer a single-export rounding confirmation only after the selected official XML
+  validator accepts the unchanged invoice values; other local errors remain blocking.
+- Keep confirmation out of saved drafts and global settings. The host ignores a
+  renderer-supplied flag and defaults the confirmation dialog to Cancel.
+- Record confirmed differences as warnings in existing validation reports.
+- 54 Python tests passed, including unchanged data/XML amounts, positive/negative
+  differences, official XRechnung/ZUGFeRD exports and blocking other/official errors.
+- Source Electron integration passed, including a six-cent case, cancellation,
+  fresh consent for subsequent exports, both export formats, translated warnings,
+  and rejection before confirmation when official validation fails.
+- The existing 2.2.0 UI test assumed that imported invoices were dirty and that
+  discarded invoices remained loaded. Tests now explicitly edit before checking
+  unsaved-change dialogs and reload after discard; product behavior is unchanged.
+
 # Release 2.1.0
 
 This release versions the reviewed integration without changing its document or

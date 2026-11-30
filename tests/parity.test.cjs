@@ -67,14 +67,14 @@ function originalFiles() {
   );
 }
 const original = originalFiles();
-test("Reviewed German layouts and invoice backend only contain documented import changes", () => {
+test("Reviewed German layouts and unaffected invoice modules remain preserved", () => {
   const reviewed = "00542c060d50dd74983c3e3c0d1d3fad93dbdd93";
+  // Rounding checks, bridge and exporters are intentionally extended and covered by Python/Electron tests.
   const files = [
     "renderer/app/export/offer-layout.js", "renderer/app/export/document-layout.js",
     "renderer/assets/document-design.json", "renderer/assets/fonts/Inter-Regular.ttf",
-    "renderer/assets/fonts/Inter-Bold.ttf", "invoice/pdf_layout.py", "invoice/zugferd.py",
-    "invoice/xrechnung.py", "invoice/model.py", "invoice/bridge.py", "invoice/order_import.py",
-    "invoice/checks.py", "invoice/importer.py", "invoice/seller-defaults.json",
+    "renderer/assets/fonts/Inter-Bold.ttf", "invoice/pdf_layout.py", "invoice/model.py",
+    "invoice/order_import.py", "invoice/importer.py", "invoice/seller-defaults.json",
   ];
   for (const filename of files) {
     const current = normalizeCheckout(fs.readFileSync(path.join(appRoot,filename)));
@@ -187,7 +187,7 @@ test("Original 2.0.0 files match upstream except documented German and invoice h
 });
 test("Existing dependency versions, scripts and update configuration are preserved", () => {
   const expected = JSON.parse(original.get("package.json"));
-  expected.version = "2.2.0";
+  expected.version = "2.2.1";
   expected.scripts.test = "node --test tests/*.test.cjs";
   expected.scripts["invoice:prepare"] = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-invoice.ps1";
   for (const hook of ["prestart", "prepack", "predist"]) expected.scripts[hook] = "npm run invoice:prepare";
@@ -208,8 +208,8 @@ test("Existing dependency versions, scripts and update configuration are preserv
     expected,
   );
   const lock = JSON.parse(original.get("package-lock.json"));
-  lock.version = "2.2.0";
-  lock.packages[""].version = "2.2.0";
+  lock.version = "2.2.1";
+  lock.packages[""].version = "2.2.1";
   assert.deepEqual(
     JSON.parse(fs.readFileSync(path.join(appRoot, "package-lock.json"))),
     lock,

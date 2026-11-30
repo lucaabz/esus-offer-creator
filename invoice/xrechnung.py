@@ -53,8 +53,8 @@ def add_party(parent, party, inv, seller=False):
         element(contact, "cbc:ElectronicMail", inv.contact_email)
 
 
-def build_xrechnung(inv: Invoice) -> bytes:
-    errors = inspect_invoice(inv, "XRechnung")
+def build_xrechnung(inv: Invoice, *, allow_rounding=False) -> bytes:
+    errors = inspect_invoice(inv, "XRechnung", allow_rounding=allow_rounding)
     if errors:
         raise ValueError("\n".join(errors))
     root = etree.Element(f"{{{NS[None]}}}Invoice", nsmap=NS)

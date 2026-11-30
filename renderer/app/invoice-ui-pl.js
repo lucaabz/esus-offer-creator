@@ -52,6 +52,12 @@ const notes = {
 // Existing German preflight messages are translated at the UI boundary.
 // Official validator messages remain available verbatim in technical details.
 const diagnosticPhrases = {
+  "Rundungsabweichung manuell bestätigt.": "Ręcznie zaakceptowano różnicę zaokrąglenia VAT.",
+  "Ausgewiesene Steuer:": "VAT na fakturze:",
+  "Steuer aus Nettosumme:": "VAT obliczony od netto:",
+  "Beträge unverändert übernommen.": "Kwoty zachowano bez zmian.",
+  "Beim Export kann diese Rundungsabweichung einmalig bestätigt werden. Beträge mit der Rechnung vergleichen.":
+    "Przy eksporcie można jednorazowo potwierdzić tę różnicę zaokrąglenia. Porównaj kwoty z dokumentem źródłowym.",
   "Rechnungsdatum (nicht automatisch das Verkaufsdatum)":
     "Data wystawienia (nie należy utożsamiać jej z datą sprzedaży)",
   "Käuferreferenz (bei Behörden ggf. Leitweg-ID; bei B2B Käuferangabe)":
@@ -179,6 +185,7 @@ export function errorText(error) {
 }
 
 export function validationMessage(finding, warning = false) {
+  if (finding?.rule === "LOCAL-ROUNDING-CONFIRMED") return translateDiagnostic(finding.message);
   if (typeof finding === "string") {
     const translated = translateDiagnostic(finding);
     if (translated !== finding && !finding.startsWith("[")) return translated;
