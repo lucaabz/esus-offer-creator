@@ -1,63 +1,62 @@
 import json
+import copy
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from test_checks import valid_invoice, rounding_invoice
+from test_checks import valid_invoice, position_rounded_invoice
 from bridge import dispatch
 from zugferd import build_cii, export_zugferd
 from pypdf import PdfReader
-from unittest.mock import patch
-from zugferd import ZugferdResult
+from checks import inspect_invoice
+from model import Invoice
 
 ROOT = Path(__file__).resolve().parent
 
 
 class BridgeTests(unittest.TestCase):
-    def test_rounding_exports_require_one_off_confirmation_and_keep_data(self):
-        for target, extension in [("XRechnung", "xml"), ("ZUGFeRD EN16931", "pdf")]:
-            with self.subTest(target=target), tempfile.TemporaryDirectory(dir=ROOT) as directory:
-                inv = rounding_invoice("-0.06")
-                before = inv.to_dict()
-                destination = Path(directory) / ("rounding." + extension)
-                request = {"action":"export", "dataDir":directory, "invoice":before,
-                           "path":str(destination), "target":target}
-                blocked = dispatch(request)
-                self.assertFalse(blocked["valid"])
-                self.assertEqual("-0.06", blocked["rounding_confirmation"]["difference"])
-                self.assertFalse(destination.exists())
-                accepted = dispatch({**request, "allow_rounding":True})
-                self.assertTrue(accepted["valid"], accepted)
-                self.assertTrue(destination.exists())
-                self.assertTrue(accepted["warnings"])
-                report = json.loads(destination.with_suffix(".validation.json").read_text(encoding="utf-8"))
-                self.assertEqual(accepted["warnings"], report["warnings"])
-                if extension == "pdf":
-                    xml = list(PdfReader(destination).attachments["factur-x.xml"])[0]
-                else:
-                    xml = destination.read_bytes()
-                self.assertIn(b"112.52", xml)
-                self.assertIn(b"705.06", xml)
-                self.assertEqual(before, inv.to_dict())
-                self.assertFalse(dispatch(request)["valid"], "Confirmation must not persist")
+    def test_position_rounding_passes_both_official_exports_with_original_values(self):
+        for shipping in ("5.88","12.60"):
+            inv=position_rounded_invoice(shipping)
+            before=copy.deepcopy(inv.to_dict())
+            with tempfile.TemporaryDirectory() as directory:
+                for target,extension in [("XRechnung","xml"),("ZUGFeRD EN16931","pdf")]:
+                    with self.subTest(shipping=shipping,target=target):
+                        request=dict(invoice=inv.to_dict(),dataDir=directory,target=target)
+                        result=dispatch(dict(request,action="check"))
+                        self.assertTrue(result["valid"],result)
+                        path=Path(directory)/("test-only."+extension)
+                        result=dispatch(dict(request,action="export",path=str(path)))
+                        self.assertTrue(result["valid"],result)
+                        self.assertEqual([],result["errors"])
+                        self.assertEqual(before,inv.to_dict())
+                        self.assertNotIn("rounding_confirmation",result)
+                        if extension=="pdf":
+                            reader=PdfReader(path)
+                            self.assertEqual(build_cii(inv),list(reader.attachments["factur-x.xml"])[0])
+                            self.assertTrue(result["pdfa_report"])
+                        else:
+                            from lxml import etree
+                            from xrechnung import NS
+                            root=etree.fromstring(path.read_bytes())
+                            ns={key:value for key,value in NS.items() if key}
+                            self.assertEqual(inv.tax_total,root.findtext("cac:TaxTotal/cbc:TaxAmount",namespaces=ns))
+                            self.assertEqual(inv.gross_total,root.findtext("cac:LegalMonetaryTotal/cbc:TaxInclusiveAmount",namespaces=ns))
 
-    def test_rounding_confirmation_does_not_disable_other_or_official_checks(self):
-        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
-            request = {"action":"export", "dataDir":directory, "target":"ZUGFeRD EN16931",
-                       "path":str(Path(directory)/"blocked.pdf"), "allow_rounding":True}
-            inv = rounding_invoice()
-            inv.buyer.name = ""
-            blocked = dispatch({**request,"invoice":inv.to_dict()})
-            self.assertFalse(blocked["valid"])
-            self.assertNotIn("rounding_confirmation", blocked)
-            inv = rounding_invoice("5.00")
-            self.assertFalse(dispatch({**request,"invoice":inv.to_dict()})["valid"])
-            with patch("zugferd.validate_cii", return_value=ZugferdResult(errors=["Official rule failure"])) as validator:
-                result = dispatch({**request,"invoice":rounding_invoice().to_dict()})
-                validator.assert_called_once()
+    def test_official_tax_rules_still_block_invalid_amounts_and_obsolete_flags(self):
+        inv = valid_invoice().to_dict()
+        inv.update(tax_total="117.58",gross_total="710.12",payable="710.12")
+        inv["lines"][0].update(tax_amount="117.58",gross_amount="710.12")
+        self.assertEqual([],inspect_invoice(Invoice.from_dict(inv)))
+        with tempfile.TemporaryDirectory() as directory:
+            for target,extension in [("XRechnung","xml"),("ZUGFeRD EN16931","pdf")]:
+                path = Path(directory)/("blocked."+extension)
+                result = dispatch(dict(action="export",invoice=inv,dataDir=directory,
+                    path=str(path),target=target,allow_rounding=True))
                 self.assertFalse(result["valid"])
-                self.assertIn("Official rule failure", result["errors"])
-            self.assertFalse(Path(request["path"]).exists())
+                self.assertTrue(result["errors"])
+                self.assertNotIn("rounding_confirmation",result)
+                self.assertFalse(path.exists())
 
     def test_portable_process_defaults_and_preview_missing_file(self):
         request = {"action": "defaults", "dataDir": str(ROOT / "test-data")}

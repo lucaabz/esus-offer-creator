@@ -1,4 +1,20 @@
-// Presentation only: source documents and canonical invoice values stay unchanged.
+// Polish UI labels, date presentation and explicit tax-case text suggestions.
+export const intraCommunityReason = "Steuerfreie innergemeinschaftliche Lieferung gemäß § 4 Nr. 1 Buchst. b i. V. m. § 6a UStG.";
+
+export function suggestedTaxReason(taxCase, current = "") {
+  if (taxCase === "Innergemeinschaftliche Lieferung" && !current.trim()) return intraCommunityReason;
+  if (taxCase === "19 % Deutschland" && current === intraCommunityReason) return "";
+  return current;
+}
+
+export function displayInvoiceDate(value) {
+  return String(value || "").replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3.$2.$1");
+}
+
+export function parseInvoiceDate(value) {
+  return String(value || "").trim().replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, "$3-$2-$1");
+}
+
 export const requirementLabels = {
   Pflicht: "Wymagane",
   optional: "Opcjonalne",
@@ -52,12 +68,6 @@ const notes = {
 // Existing German preflight messages are translated at the UI boundary.
 // Official validator messages remain available verbatim in technical details.
 const diagnosticPhrases = {
-  "Rundungsabweichung manuell bestätigt.": "Ręcznie zaakceptowano różnicę zaokrąglenia VAT.",
-  "Ausgewiesene Steuer:": "VAT na fakturze:",
-  "Steuer aus Nettosumme:": "VAT obliczony od netto:",
-  "Beträge unverändert übernommen.": "Kwoty zachowano bez zmian.",
-  "Beim Export kann diese Rundungsabweichung einmalig bestätigt werden. Beträge mit der Rechnung vergleichen.":
-    "Przy eksporcie można jednorazowo potwierdzić tę różnicę zaokrąglenia. Porównaj kwoty z dokumentem źródłowym.",
   "Rechnungsdatum (nicht automatisch das Verkaufsdatum)":
     "Data wystawienia (nie należy utożsamiać jej z datą sprzedaży)",
   "Käuferreferenz (bei Behörden ggf. Leitweg-ID; bei B2B Käuferangabe)":
@@ -69,7 +79,7 @@ const diagnosticPhrases = {
   "Nicht unterstützter Steuerfall.": "Nieobsługiwany sposób opodatkowania.",
   "Zahlungsart noch nicht unterstützt: bitte Überweisung, SEPA, Online-Zahlung oder Barzahlung wählen.":
     "Wybierz obsługiwaną metodę: przelew, SEPA, płatność online lub gotówkę.",
-  "bitte YYYY-MM-DD verwenden.": "użyj formatu RRRR-MM-DD.",
+  "bitte YYYY-MM-DD verwenden.": "użyj formatu DD.MM.RRRR, np. 31.12.2026.",
   "Ländercode muss aus zwei Großbuchstaben bestehen.":
     "kod kraju musi składać się z dwóch wielkich liter.",
   "Adressschema zur angegebenen elektronischen Adresse":
@@ -185,7 +195,6 @@ export function errorText(error) {
 }
 
 export function validationMessage(finding, warning = false) {
-  if (finding?.rule === "LOCAL-ROUNDING-CONFIRMED") return translateDiagnostic(finding.message);
   if (typeof finding === "string") {
     const translated = translateDiagnostic(finding);
     if (translated !== finding && !finding.startsWith("[")) return translated;

@@ -115,23 +115,17 @@ class XRechnungValidator:
         return result
 
 
-def export_checked(invoice, path, validator=None, *, allow_rounding=False):
+def export_checked(invoice, path, validator=None):
     """Never write invoice XML when validation fails. Return its full report."""
     from xrechnung import build_xrechnung
-    from checks import rounding_warning
-    xml = build_xrechnung(invoice, allow_rounding=allow_rounding)
+    xml = build_xrechnung(invoice)
     result = (validator or XRechnungValidator()).validate(xml)
-    warning = rounding_warning(invoice) if allow_rounding is True else None
-    if warning:
-        result.warnings.append(dict(rule="LOCAL-ROUNDING-CONFIRMED", severity="warning", message=warning, location=""))
     if not result.valid:
         return result
     target = Path(path)
     if target.suffix.lower() != ".xml":
         raise ValueError("XRechnung muss als .xml gespeichert werden.")
     target.parent.mkdir(parents=True, exist_ok=True)
-    # Sidecar is written before XML, so a report-write failure cannot publish XML.
-    target.with_suffix(".validation.json").write_text(json.dumps(result.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
     # Atomic replace avoids truncated XML files on an interrupted write.
     with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as temporary:
         temporary.write(xml)

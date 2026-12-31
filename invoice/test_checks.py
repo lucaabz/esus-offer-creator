@@ -1,7 +1,8 @@
 """Run with python -m unittest. No private PDF fixtures are bundled."""
 import unittest
+import copy
 
-from checks import ROUNDING_ERROR, inspect_invoice, rounding_details
+from checks import inspect_invoice
 from model import Invoice, Line, Party, money, number
 
 
@@ -17,38 +18,46 @@ def valid_invoice():
     )
 
 
-def rounding_invoice(difference="-0.01"):
+def position_rounded_invoice(shipping="5.88"):
+    """Amounts from the DPD/FedEx examples, with synthetic invoice metadata."""
     inv = valid_invoice()
-    inv.tax_total = money(number(inv.tax_total) + number(difference))
-    inv.gross_total = inv.payable = money(number(inv.net_total) + number(inv.tax_total))
-    inv.lines[0].tax_amount = inv.tax_total
-    inv.lines[0].gross_amount = inv.gross_total
+    net = number(shipping)
+    tax = money(net * number("0.19"))
+    inv.lines = [
+        Line(identifier="1",description="Test RAM",quantity="3",net_price="140.87",
+             net_amount="422.61",tax_rate="19",tax_amount="80.30",gross_amount="502.91"),
+        Line(identifier="2",description="Versandkosten",quantity="1",net_price=shipping,
+             net_amount=shipping,tax_rate="19",tax_amount=tax,gross_amount=money(net+number(tax))),
+    ]
+    inv.net_total = money(number("422.61")+net)
+    inv.tax_total = money(number("80.30")+number(tax))
+    inv.gross_total = inv.payable = money(number(inv.net_total)+number(inv.tax_total))
     return inv
 
 
 class ChecksTest(unittest.TestCase):
-    def test_rounding_needs_explicit_confirmation_and_preserves_values(self):
-        for difference in ("-0.01", "0.01", "-0.06", "0.06"):
-            with self.subTest(difference=difference):
-                inv = rounding_invoice(difference)
-                before = inv.to_dict()
-                self.assertEqual([ROUNDING_ERROR], inspect_invoice(inv))
-                self.assertEqual([], inspect_invoice(inv, allow_rounding=True))
-                self.assertEqual([ROUNDING_ERROR], inspect_invoice(inv, allow_rounding="true"))
-                self.assertEqual(before, inv.to_dict())
-                self.assertEqual(difference, rounding_details(inv)["difference"])
+    def test_position_rounding_is_left_to_official_validation_without_mutation(self):
+        for shipping in ("5.88","12.60"):
+            with self.subTest(shipping=shipping):
+                inv=position_rounded_invoice(shipping)
+                before=copy.deepcopy(inv.to_dict())
+                self.assertEqual([],inspect_invoice(inv))
+                self.assertEqual(before,inv.to_dict())
 
-    def test_confirmation_never_covers_other_errors(self):
-        inv = rounding_invoice()
-        inv.payable = "1.00"
-        self.assertTrue(any("Zahlbetrag" in error for error in inspect_invoice(inv, allow_rounding=True)))
-        inv = rounding_invoice()
-        inv.buyer.name = ""
-        self.assertTrue(any("Name" in error for error in inspect_invoice(inv, allow_rounding=True)))
-        inv = rounding_invoice()
-        inv.currency = "USD"
-        self.assertIsNone(rounding_details(inv))
-        self.assertIn(ROUNDING_ERROR, inspect_invoice(inv, allow_rounding=True))
+    def test_rounding_does_not_hide_quantity_line_or_total_errors(self):
+        original=position_rounded_invoice()
+        cases=[("quantity","4","Nettopreis × Menge"),
+               ("gross_amount","502.90","Netto + Steuer")]
+        for key,value,message in cases:
+            inv=copy.deepcopy(original)
+            setattr(inv.lines[0],key,value)
+            self.assertTrue(any(message in error for error in inspect_invoice(inv)))
+        inv=copy.deepcopy(original);inv.net_total="428.48"
+        self.assertTrue(any("Positionsnettosumme" in error for error in inspect_invoice(inv)))
+        inv=copy.deepcopy(original);inv.tax_total="81.41"
+        self.assertTrue(any("Positionssteuern" in error for error in inspect_invoice(inv)))
+        inv=copy.deepcopy(original);inv.payable="509.90"
+        self.assertTrue(any("Zahlbetrag" in error for error in inspect_invoice(inv)))
 
     def test_derived_net_unit_price_handles_six_units(self):
         self.assertEqual([], inspect_invoice(valid_invoice()))

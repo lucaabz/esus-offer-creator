@@ -1,5 +1,5 @@
 """Local ZUGFeRD 2.5.2 EN16931: CII, matching PDF, embedding and PDF/A QA."""
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import lru_cache
 import hashlib
@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 
 from lxml import etree
 
-from checks import inspect_invoice, rounding_warning
+from checks import inspect_invoice
 from model import money, number, PAYMENT_LABELS
 
 ROOT = Path(__file__).resolve().parent
@@ -33,9 +33,9 @@ def party_data(party):
     return data
 
 
-def build_cii(invoice, *, allow_rounding=False):
+def build_cii(invoice):
     from facturx import generate_xml
-    errors = inspect_invoice(invoice, "ZUGFeRD EN16931", allow_rounding=allow_rounding)
+    errors = inspect_invoice(invoice, "ZUGFeRD EN16931")
     if errors:
         raise ValueError("\n".join(errors))
     seller, buyer = party_data(invoice.seller), party_data(invoice.buyer)
@@ -163,7 +163,7 @@ def render_invoice(invoice, language="de"):
     if language == "de":
         from pdf_layout import render_invoice_body
         return with_pdfa_profile(render_invoice_body(invoice, money_label, price_label))
-    from pdf_layout import invoice_notes, payment_caption, tracking_font
+    from pdf_layout import invoice_notes, payment_line, exemption_caption, tracking_font
     remarks, tracking = invoice_notes(invoice)
     from invoice_i18n import translator
     tr = translator(language)
@@ -221,9 +221,11 @@ def render_invoice(invoice, language="de"):
     totals.setStyle(TableStyle([("LINEABOVE", (0, -1), (-1, -1), 0.7, colors.HexColor("#8294a3")), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
     story.extend([totals, Spacer(1, 15)])
     if invoice.tax_case == "Innergemeinschaftliche Lieferung":
-        story.append(paragraph(tr("Steuerfreie innergemeinschaftliche Lieferung: ") + invoice.tax_reason))
-    for label, value in [(tr("Zahlung"), tr(payment_caption(invoice))), (tr("Fällig am"), invoice.due_date),
-                         ("IBAN", invoice.iban if invoice.payment_code in ("30", "58") else ""),
+        story.append(paragraph(exemption_caption(invoice,tr("Steuerfreie innergemeinschaftliche Lieferung: "))))
+    payment=payment_line(invoice,language)
+    if payment:
+        story.append(paragraph(payment))
+    for label, value in [("IBAN", invoice.iban if invoice.payment_code in ("30", "58") else ""),
                          (tr("Verkäufer-USt-ID"), invoice.seller.vat_id), (tr("Verkäufer-Steuernummer"), invoice.seller.tax_id),
                          (tr("Käufer-USt-ID"), invoice.buyer.vat_id), (tr("Verkäuferadresse elektronisch"), invoice.seller.endpoint),
                          (tr("Käuferadresse elektronisch"), invoice.buyer.endpoint), (tr("Kontakt"), invoice.contact_name),
@@ -286,7 +288,7 @@ def check_pdf(path, expected_xml):
     return report
 
 
-def export_zugferd(invoice, path, language="de", *, allow_rounding=False):
+def export_zugferd(invoice, path, language="de"):
     from invoice_i18n import LANGUAGES
     if language not in LANGUAGES:
         raise ValueError("Nicht unterstützte Dokumentensprache")
@@ -294,11 +296,8 @@ def export_zugferd(invoice, path, language="de", *, allow_rounding=False):
     target = Path(path).resolve()
     if target.suffix.lower() != ".pdf":
         raise ValueError("ZUGFeRD muss als .pdf gespeichert werden.")
-    xml = build_cii(invoice, allow_rounding=allow_rounding)
+    xml = build_cii(invoice)
     result = validate_cii(xml)
-    warning = rounding_warning(invoice) if allow_rounding is True else None
-    if warning:
-        result.warnings.append(warning)
     if result.errors:
         return result
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -310,7 +309,6 @@ def export_zugferd(invoice, path, language="de", *, allow_rounding=False):
             result.pdfa_report = check_pdf(temporary, xml)
             result.pdf_sha256 = hashlib.sha256(temporary.read_bytes()).hexdigest()
             result.valid = True
-            target.with_suffix(".validation.json").write_text(json.dumps(asdict(result), ensure_ascii=False, indent=2), encoding="utf-8")
             os.replace(temporary, target)
         except Exception as error:
             result.errors.append("PDF-Erzeugung/Prüfung fehlgeschlagen: " + str(error))

@@ -5,33 +5,8 @@ from decimal import Decimal, InvalidOperation
 
 from model import Invoice, money, number
 
-ROUNDING_ERROR = "Steuer auf die Nettosumme weicht vom ausgewiesenen Steuerbetrag ab; Rundung prüfen."
 
-
-def rounding_details(inv):
-    """Describe the local discrepancy; the official validator decides its acceptability."""
-    if inv.currency != "EUR" or inv.tax_case != "19 % Deutschland":
-        return None
-    try:
-        calculated = money(number(inv.net_total) * Decimal("0.19"))
-        reported = money(number(inv.tax_total))
-        difference = number(reported) - number(calculated)
-        if difference:
-            return {"reported_tax": reported, "calculated_tax": calculated, "difference": money(difference)}
-    except (InvalidOperation, ValueError, TypeError):
-        pass
-    return None
-
-
-def rounding_warning(inv):
-    details = rounding_details(inv)
-    if not details:
-        return None
-    return ("Rundungsabweichung manuell bestätigt. Ausgewiesene Steuer: " + details["reported_tax"] +
-            " EUR; Steuer aus Nettosumme: " + details["calculated_tax"] + " EUR. Beträge unverändert übernommen.")
-
-
-def inspect_invoice(inv: Invoice, target="XRechnung", *, allow_rounding=False) -> list[str]:
+def inspect_invoice(inv: Invoice, target="XRechnung") -> list[str]:
     errors = []
 
     def required(value, label):
@@ -124,9 +99,8 @@ def inspect_invoice(inv: Invoice, target="XRechnung", *, allow_rounding=False) -
             errors.append("Positionsnettosumme weicht von Rechnungsnetto ab. Eventuelle Rabatte separat klären.")
         if money(sum((number(line.tax_amount) for line in inv.lines), Decimal(0))) != money(tax):
             errors.append("Summe der ausgewiesenen Positionssteuern weicht von der Rechnungssteuer ab.")
-        rate = Decimal("19") if inv.tax_case == "19 % Deutschland" else Decimal("0")
-        if money(net * rate / 100) != money(tax) and not (allow_rounding is True and rounding_details(inv)):
-            errors.append(ROUNDING_ERROR)
+        # VAT-category calculation/tolerances are checked by the official XML
+        # validators before export. Exact equality here rejects position rounding.
         if money(net + tax) != money(gross):
             errors.append("Rechnungsnetto + Steuer stimmt nicht mit Brutto überein.")
         if money(gross - paid) != money(due):

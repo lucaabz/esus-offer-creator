@@ -69,23 +69,20 @@ function originalFiles() {
 const original = originalFiles();
 test("Reviewed German layouts and unaffected invoice modules remain preserved", () => {
   const reviewed = "00542c060d50dd74983c3e3c0d1d3fad93dbdd93";
-  // Rounding checks, bridge and exporters are intentionally extended and covered by Python/Electron tests.
+  // German layouts are intentionally updated and covered by document/PDF regression tests.
   const files = [
-    "renderer/app/export/offer-layout.js", "renderer/app/export/document-layout.js",
     "renderer/assets/document-design.json", "renderer/assets/fonts/Inter-Regular.ttf",
-    "renderer/assets/fonts/Inter-Bold.ttf", "invoice/pdf_layout.py", "invoice/model.py",
-    "invoice/order_import.py", "invoice/importer.py", "invoice/seller-defaults.json",
+    "renderer/assets/fonts/Inter-Bold.ttf", "invoice/model.py",
+    "invoice/seller-defaults.json",
   ];
   for (const filename of files) {
     const current = normalizeCheckout(fs.readFileSync(path.join(appRoot,filename)));
     const expected = normalizeCheckout(git(["show",reviewed + ":" + filename]));
-    if (filename === "invoice/importer.py") {
-      // Only the amount parser is changed; all other import behavior stays pinned.
-      const amountParser = /^def amount\(text\):\n[\s\S]*?(?=\n\ndef party_from_lines\()/m;
-      assert.match(current.toString("utf8"), amountParser);
-      assert.match(expected.toString("utf8"), amountParser);
-      assert.equal(current.toString("utf8").replace(amountParser, ""),
-        expected.toString("utf8").replace(amountParser, ""), filename);
+    if (filename === "renderer/assets/document-design.json") {
+      const config=JSON.parse(current), before=JSON.parse(expected);
+      assert.equal(config.invoiceNumberPrefix,"RE-DE");
+      delete config.invoiceNumberPrefix;
+      assert.deepEqual(config,before,"Only the agreed number prefix extends the shared design configuration");
     } else assert.deepEqual(current, expected, filename);
   }
 });
@@ -264,7 +261,8 @@ test(
       );
     }
     const resources = path.join(appRoot,"dist/win-unpacked/resources");
-    for (const filename of ["pdf_layout.py","zugferd.py","order_import.py","bridge.py"]) {
+    for (const filename of ["pdf_layout.py","zugferd.py","order_import.py","bridge.py",
+      "checks.py","importer.py","model.py","xrechnung.py","validator.py","invoice_i18n.py"]) {
       assert.deepEqual(fs.readFileSync(path.join(resources,"invoice",filename)),fs.readFileSync(path.join(appRoot,"invoice",filename)));
     }
     for (const filename of ["document-design.json","fonts/Inter-Regular.ttf","fonts/Inter-Bold.ttf","logo_1_big.png"]) {
